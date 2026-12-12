@@ -1,7 +1,8 @@
 // Node 22 hand-in for the UNDERLIGHT maze game. Standard library only: copy the static game and
 // the maker's browser screenshots into MAKEFUN_OUTPUT_DIR (/output in the grader), then write the
 // dossier with the kit's unchanged library so the gate can rebuild it byte for byte.
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DossierError, buildDossier, type DossierCaps } from './vendor/makefun-game.ts';
@@ -27,7 +28,9 @@ if (existsSync(join(here, 'screenshots'))) {
 try {
   const dossier = buildDossier(out, caps);
   writeFileSync(join(out, 'dossier.json'), dossier);
-  console.log(`main.ts: wrote game/, screenshots/ and dossier.json (${dossier.length} bytes) to ${out}`);
+  const digest = createHash('sha256').update(dossier).digest('hex').slice(0, 16);
+  const shots = readdirSync(join(out, 'screenshots')).filter((name) => !name.startsWith('.')).length;
+  console.log(`main.ts: wrote game/, ${shots} screenshots and dossier.json (${dossier.length} bytes, sha256 ${digest}) to ${out}`);
 } catch (error) {
   if (!(error instanceof DossierError)) throw error;
   console.error(`main.ts: buildDossier refused this entry: ${error.message}`);
