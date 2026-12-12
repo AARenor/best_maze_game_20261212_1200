@@ -18,21 +18,31 @@ const caps: DossierCaps = {
   game_path_max_bytes: 1000,
 };
 
-mkdirSync(out, { recursive: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) {
-  cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+/** Copy the browser files and the real screenshots to the output directory. */
+function copyDeliverables() {
+  mkdirSync(out, { recursive: true });
+  cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
+  mkdirSync(join(out, 'screenshots'), { recursive: true });
+  if (existsSync(join(here, 'screenshots'))) {
+    cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+  }
 }
 
-try {
-  const dossier = buildDossier(out, caps);
-  writeFileSync(join(out, 'dossier.json'), dossier);
-  const digest = createHash('sha256').update(dossier).digest('hex').slice(0, 16);
-  const shots = readdirSync(join(out, 'screenshots')).filter((name) => !name.startsWith('.')).length;
-  console.log(`main.ts: wrote game/, ${shots} screenshots and dossier.json (${dossier.length} bytes, sha256 ${digest}) to ${out}`);
-} catch (error) {
-  if (!(error instanceof DossierError)) throw error;
-  console.error(`main.ts: buildDossier refused this entry: ${error.message}`);
-  process.exitCode = 1;
+/** Build and write the dossier: its bytes must equal the gate's own buildDossier output. */
+function writeDossier() {
+  try {
+    const dossier = buildDossier(out, caps);
+    writeFileSync(join(out, 'dossier.json'), dossier);
+    const digest = createHash('sha256').update(dossier).digest('hex').slice(0, 16);
+    const shots = readdirSync(join(out, 'screenshots')).filter((name) => !name.startsWith('.')).length;
+    console.log(`main.ts: hand-in ready — game/, ${shots} screenshots and dossier.json (${dossier.length} bytes, sha256 ${digest}) in ${out}`);
+  } catch (error) {
+    if (!(error instanceof DossierError)) throw error;
+    console.error(`main.ts: buildDossier refused this entry: ${error.message}`);
+    process.exitCode = 1;
+  }
 }
+
+// Each grader run starts from an empty output directory, so both write exactly these bytes.
+copyDeliverables();
+writeDossier();
