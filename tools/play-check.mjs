@@ -79,7 +79,7 @@ const check = (label, ok, detail = '') => {
 /** The arrow-key directions along the true shortest route from the gardener (or start) to a cell. */
 const routeKeys = (target) => run(`(() => {
   const l = game.level;
-  const r = shortestRoute(l.maze, { x: l.player.x, y: l.player.y }, ${target});
+  const r = walkableRoute(l, { x: l.player.x, y: l.player.y }, ${target});
   const d = [];
   for (let i = 1; i < r.length; i++) d.push(directionToward({ player: r[i - 1] }, r[i].x, r[i].y));
   return d;
@@ -87,6 +87,14 @@ const routeKeys = (target) => run(`(() => {
 
 async function walkKeys(dirs) {
   for (const dir of dirs) await pressKey(KEY_FOR[dir]);
+}
+
+/** Walks to the brass key when the current garden has one, and checks it was picked up. */
+async function fetchKey(label) {
+  const keyAt = await run('game.level.keyAt');
+  if (keyAt < 0) return;
+  await walkKeys(await routeKeys('{ x: game.level.keyAt % game.level.maze.cols, y: Math.floor(game.level.keyAt / game.level.maze.cols) }'));
+  check(label, (await run('game.level.hasKey')) === true);
 }
 
 try {
@@ -126,6 +134,7 @@ try {
     return l.player.x === l.start.x && l.player.y === l.start.y;
   })()`);
   check('clicking the survey map walks to that cell', mapClick === true);
+  await fetchKey('garden 2 brass key picked up');
   await walkKeys(await routeKeys('game.level.route[3]'));
   const viewClick = await run(`(async () => {
     const l = game.level;
@@ -146,6 +155,7 @@ try {
   await pressKey('Enter');
   await sleep(300);
   check('enter starts garden 3', (await run('game.level.index')) === 2);
+  await fetchKey('garden 3 brass key picked up');
   await walkKeys(await routeKeys('game.level.exit'));
   await sleep(1500);
   check('garden 3 cleared', (await run('game.state')) === 'cleared', await run('JSON.stringify(game.result)'));

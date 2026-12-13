@@ -73,13 +73,15 @@ function drawChips(ctx, level, x0, y0) {
     ['STEPS', String(s.steps)],
     ['GEMS', s.gemsTaken + '/' + (s.gemsTaken + level.gems.size)],
     ['DEAD ENDS', String(s.deadEndsHit)],
-    ['BUMPS', String(s.bumps)],
+    ['BRASS KEY', level.gate ? (level.hasKey ? 'FOUND' : 'LOCKED') : 'none'],
   ];
   const w = 87;
   for (let i = 0; i < chips.length; i++) {
     const x = x0 + i * (w + 8);
     roundedBox(ctx, x, y0, w, 62, '#1d3348', COLORS.panelEdge, 9);
-    drawLabel(ctx, chips[i][1], x + w / 2, y0 + 33, 27, COLORS.panelText, 'center', 'bold');
+    const keyChip = chips[i][0] === 'BRASS KEY';
+    const valueColor = keyChip && level.gate ? (level.hasKey ? COLORS.good : COLORS.gold) : COLORS.panelText;
+    drawLabel(ctx, chips[i][1], x + w / 2, y0 + 33, keyChip ? 17 : 27, valueColor, 'center', 'bold');
     drawLabel(ctx, chips[i][0], x + w / 2, y0 + 53, 11, COLORS.panelDim, 'center', 'bold');
   }
 }
@@ -136,7 +138,9 @@ function aheadWarning(level) {
   }
   if (peek.kind === 'bramble') return { text: 'Bramble ahead (+' + THORN_PENALTY_S + 's): cut round it?', fill: '#ff77b0', color: '#3a0520' };
   if (peek.kind === 'gem') return { text: 'Gem ahead  (-' + GEM_BONUS_S + 's)', fill: '#6fe6f2', color: '#03333a' };
-  if (peek.kind === 'exit') return { text: 'The gate is ' + peek.steps + (peek.steps === 1 ? ' step' : ' steps') + ' ahead!', fill: COLORS.gold, color: '#3b2a00' };
+  if (peek.kind === 'gate') return { text: 'Locked gate ' + peek.steps + (peek.steps === 1 ? ' step' : ' steps') + ' ahead: find the brass key', fill: '#c9d3e0', color: '#1b2430' };
+  if (peek.kind === 'key') return { text: 'The brass key is ' + peek.steps + (peek.steps === 1 ? ' step' : ' steps') + ' ahead!', fill: COLORS.gold, color: '#3b2a00' };
+  if (peek.kind === 'exit') return { text: 'The golden gate is ' + peek.steps + (peek.steps === 1 ? ' step' : ' steps') + ' ahead!', fill: COLORS.gold, color: '#3b2a00' };
   return null;
 }
 

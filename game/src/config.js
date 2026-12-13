@@ -44,17 +44,17 @@ const PULSE_GLOW_MS = 1800;
 const LEVELS = [
   {
     name: 'Garden Gate', blurb: 'One long lawn of hedges. Learn the lantern.',
-    cols: 8, rows: 8, seed: 124, braid: 0.0, thorns: 0, gems: 2,
+    cols: 8, rows: 8, seed: 124, braid: 0.0, thorns: 0, gems: 2, lock: false,
     shears: 1, pulses: 1, lightSteps: 5, lineLight: 7,
   },
   {
-    name: 'Thorn Walk', blurb: 'Brambles bar the short way. Shears or detour?',
-    cols: 11, rows: 11, seed: 345, braid: 0.25, thorns: 3, gems: 3,
+    name: 'Thorn Walk', blurb: 'Brambles and a locked gate guard the short way.',
+    cols: 11, rows: 11, seed: 345, braid: 0.25, thorns: 3, gems: 3, lock: true,
     shears: 2, pulses: 1, lightSteps: 5, lineLight: 6,
   },
   {
-    name: 'The Heartwood', blurb: 'Loops, brambles and a dim lantern.',
-    cols: 14, rows: 14, seed: 548, braid: 0.4, thorns: 5, gems: 4,
+    name: 'The Heartwood', blurb: 'A locked gate, brambles and a dim lantern.',
+    cols: 14, rows: 14, seed: 548, braid: 0.4, thorns: 5, gems: 4, lock: true,
     shears: 2, pulses: 2, lightSteps: 4, lineLight: 6,
   },
 ];

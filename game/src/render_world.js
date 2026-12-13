@@ -83,6 +83,8 @@ function drawFloorMarks(ctx, level, view, nowMs) {
     const at = cellIndex(maze, x, y);
     if (x === level.start.x && y === level.start.y) drawStartRing(ctx, cx, cy);
     if (x === level.exit.x && y === level.exit.y) drawExitGate(ctx, cx, cy, nowMs);
+    if (level.gate && level.gate.x === x && level.gate.y === y) drawLockedGate(ctx, cx, cy, level.hasKey, lit);
+    if (at === level.keyAt && !level.hasKey) drawBrassKey(ctx, cx, cy, nowMs, lit);
     if (level.deadEndMarks.has(at)) drawDeadEndCross(ctx, cx, cy);
     if (level.thorns.has(at)) drawBramble(ctx, cx, cy, lit);
     if (level.gems.has(at)) drawGem(ctx, cx, cy, nowMs, lit);
@@ -135,6 +137,67 @@ function drawStar(ctx, cx, cy, outer, inner, color) {
   }
   ctx.closePath();
   ctx.fill();
+}
+
+/** An iron gate across a corridor: shut with a gold padlock until the brass key is found, then raised. */
+function drawLockedGate(ctx, cx, cy, open, lit) {
+  const iron = lit ? '#3d4756' : '#5a6572';
+  if (open) {
+    ctx.fillStyle = iron;
+    ctx.fillRect(cx - 24, cy - 22, 6, 44);
+    ctx.fillRect(cx + 18, cy - 22, 6, 44);
+    ctx.fillStyle = COLORS.good;
+    ctx.fillRect(cx - 24, cy - 26, 48, 4);
+    return;
+  }
+  ctx.fillStyle = 'rgba(30, 36, 46, 0.35)';
+  ctx.fillRect(cx - 24, cy - 20, 52, 46);
+  ctx.fillStyle = iron;
+  ctx.fillRect(cx - 26, cy - 26, 52, 6);
+  ctx.fillRect(cx - 26, cy + 20, 52, 6);
+  for (let i = 0; i < 5; i++) ctx.fillRect(cx - 24 + i * 11, cy - 24, 5, 48);
+  ctx.fillStyle = COLORS.gold;
+  ctx.beginPath();
+  ctx.roundRect(cx - 10, cy - 8, 20, 16, 4);
+  ctx.fill();
+  ctx.strokeStyle = COLORS.goldDark;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx, cy - 9, 7, Math.PI, 0);
+  ctx.stroke();
+  ctx.fillStyle = COLORS.goldDark;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** The brass key that opens the gate: a ring, a shaft and two teeth, with a soft glow. */
+function drawBrassKey(ctx, cx, cy, nowMs, lit) {
+  const bob = Math.sin(nowMs / 300) * 2;
+  const y = cy + bob;
+  const glow = ctx.createRadialGradient(cx, y, 2, cx, y, 30);
+  glow.addColorStop(0, lit ? 'rgba(255, 220, 90, 0.7)' : 'rgba(255, 220, 90, 0.35)');
+  glow.addColorStop(1, 'rgba(255, 220, 90, 0)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(cx - 32, y - 32, 64, 64);
+  ctx.strokeStyle = COLORS.goldDark;
+  ctx.fillStyle = COLORS.gold;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(cx - 10, y, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = COLORS.goldDark;
+  ctx.beginPath();
+  ctx.arc(cx - 10, y, 3.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = COLORS.gold;
+  ctx.fillRect(cx - 2, y - 3, 22, 6);
+  ctx.strokeRect(cx - 2, y - 3, 22, 6);
+  ctx.fillRect(cx + 11, y + 3, 5, 8);
+  ctx.strokeRect(cx + 11, y + 3, 5, 8);
+  ctx.fillRect(cx + 18, y + 3, 4, 6);
+  ctx.strokeRect(cx + 18, y + 3, 4, 6);
 }
 
 function drawDeadEndCross(ctx, cx, cy) {
@@ -273,6 +336,21 @@ function drawRoutePreview(ctx, level, view, dirs, nowMs) {
     ctx.arc(sx + TILE / 2, sy + TILE / 2, i === dirs.length - 1 ? 9 : pulse, 0, Math.PI * 2);
     ctx.fill();
   }
+}
+
+/** A burst of gold and green sparks that fly out from the gardener when the golden gate is reached. */
+function drawSparks(ctx, sparks) {
+  for (const s of sparks) {
+    const life = s.age / s.life;
+    ctx.globalAlpha = Math.max(0, 1 - life);
+    ctx.fillStyle = s.color;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.rotate(s.spin * s.age);
+    ctx.fillRect(-s.size / 2, -s.size / 2, s.size, s.size * 0.6);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
 }
 
 /** The ring that sweeps outward when the lantern pulse charts the garden. */

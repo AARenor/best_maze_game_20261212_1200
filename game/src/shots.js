@@ -8,7 +8,7 @@ const SHOT_CLOCK_MS = 1800;
 /** Walks the gardener along the true shortest route to `target`, one real step at a time. */
 function scriptWalkTo(level, target) {
   const here = { x: level.player.x, y: level.player.y };
-  const route = shortestRoute(level.maze, here, target);
+  const route = walkableRoute(level, here, target);
   for (let i = 1; i < route.length; i++) {
     tryMove(level, directionToward(level, route[i].x, route[i].y));
     drainEvents(level);
@@ -18,7 +18,7 @@ function scriptWalkTo(level, target) {
 /** Walks only the first `count` steps of the shortest route to the exit. */
 function scriptWalkTowardExit(level, count) {
   const here = { x: level.player.x, y: level.player.y };
-  const route = shortestRoute(level.maze, here, level.exit);
+  const route = walkableRoute(level, here, level.exit);
   for (let i = 1; i <= Math.min(count, route.length - 1); i++) {
     tryMove(level, directionToward(level, route[i].x, route[i].y));
     drainEvents(level);
@@ -28,11 +28,27 @@ function scriptWalkTowardExit(level, count) {
 /** Walks the true route toward the exit until the lantern lights the gate (or the gardener arrives). */
 function scriptWalkUntilExitLit(level) {
   const here = { x: level.player.x, y: level.player.y };
-  const route = shortestRoute(level.maze, here, level.exit);
+  const route = walkableRoute(level, here, level.exit);
   for (let i = 1; i < route.length && !isLit(level, level.exit.x, level.exit.y); i++) {
     tryMove(level, directionToward(level, route[i].x, route[i].y));
     drainEvents(level);
   }
+}
+
+/** Walks up to the shut gate and tries to go through it, as a player who has not found the key yet would. */
+function scriptWalkToShutGate(level) {
+  if (!level.gate) return;
+  const index = level.route.findIndex((c) => c.x === level.gate.x && c.y === level.gate.y);
+  scriptWalkTo(level, level.route[Math.max(0, index - 1)]);
+  togglePebble(level);
+  tryMove(level, directionToward(level, level.gate.x, level.gate.y));
+  drainEvents(level);
+}
+
+/** Fetches the brass key when the garden has one, walking the real route to it. */
+function scriptFetchKey(level) {
+  if (level.keyAt < 0) return;
+  scriptWalkTo(level, { x: level.keyAt % level.maze.cols, y: Math.floor(level.keyAt / level.maze.cols) });
 }
 
 function gemCells(level) {
@@ -79,6 +95,7 @@ function shotCover() {
   if (gems.length > 0) scriptWalkTo(level, gems[0]);
   const wrongTurn = emptyDeadEnd(level, 0);
   if (wrongTurn) scriptWalkTo(level, wrongTurn);
+  scriptFetchKey(level);
   scriptWalkUntilExitLit(level);
   setClockToPace(level, 0.2);
   freshenFloaters(1);
@@ -99,14 +116,11 @@ function shotDepth() {
   if (gems.length > 0) scriptWalkTo(level, gems[0]);
   const wrongTurn = emptyDeadEnd(level, 0);
   if (wrongTurn) scriptWalkTo(level, wrongTurn);
-  scriptWalkTowardExit(level, 14);
-  togglePebble(level);
-  drainEvents(level);
   for (const dir of DIRS) {
     if (useShears(level, dir)) break;
   }
   drainEvents(level);
-  scriptWalkTowardExit(level, 6);
+  scriptWalkToShutGate(level);
   setClockToPace(level, 0.55);
   freshenFloaters(1);
   game.bannerMs = 5000;
@@ -121,6 +135,7 @@ function shotClear() {
   const level = game.level;
   const gems = gemCells(level);
   if (gems.length > 0) scriptWalkTo(level, gems[0]);
+  scriptFetchKey(level);
   scriptWalkTo(level, level.exit);
   setClockToPace(level, 0.42);
   level.timeMs = Math.min(level.timeMs, level.parSeconds * 1000 * 0.97);
@@ -139,6 +154,7 @@ function shotFinish() {
     const level = createLevel(index);
     const gems = gemCells(level);
     if (gems.length > 0) scriptWalkTo(level, gems[0]);
+    scriptFetchKey(level);
     scriptWalkTo(level, level.exit);
     level.timeMs = level.parSeconds * 1000 * factor;
     level.events.length = 0;

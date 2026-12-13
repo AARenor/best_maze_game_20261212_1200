@@ -13,7 +13,10 @@ function createLevel(index) {
   const size = def.cols * def.rows;
   const level = {
     index, def, maze, start, exit, route,
-    parSeconds: Math.round(PAR_BASE_S + (route.length - 1) * PAR_PER_STEP_S),
+    parSeconds: 0,
+    gate: null,
+    keyAt: -1,
+    hasKey: false,
     player: { x: start.x, y: start.y, fromX: start.x, fromY: start.y, animMs: STEP_MS, facing: NORTH },
     explored: new Uint8Array(size),
     lit: new Uint8Array(size),
@@ -34,7 +37,9 @@ function createLevel(index) {
   };
   placeGems(level);
   level.gemsTotal = level.gems.size;
+  if (def.lock) placeLock(level);
   placeThorns(level);
+  level.parSeconds = parSecondsFor(level);
   level.visited[cellIndex(maze, start.x, start.y)] = 1;
   computeLight(level);
   return level;
@@ -60,6 +65,78 @@ function placeGems(level) {
   }
 }
 
+/**
+ * A locked gate on the short route and the brass key in a branch reachable without passing it:
+ * a wrong guess about where the key is costs a long walk back.
+ */
+function placeLock(level) {
+  const { maze, route, start, exit } = level;
+  const corridor = (c) => openDirections(maze, c.x, c.y).length === 2;
+  const from = Math.floor(route.length * 0.55);
+  for (let offset = 0; offset < route.length && !level.gate; offset++) {
+    const cell = route[Math.min(route.length - 2, Math.max(2, from + offset))];
+    if (corridor(cell) && !level.gems.has(cellIndex(maze, cell.x, cell.y))) level.gate = { x: cell.x, y: cell.y };
+  }
+  if (!level.gate) return;
+  const gateAt = cellIndex(maze, level.gate.x, level.gate.y);
+  const dist = distancesBlocking(maze, start, gateAt);
+  const onRoute = new Set(route.map((c) => cellIndex(maze, c.x, c.y)));
+  const target = route.length * 0.4;
+  let best = -1;
+  let bestScore = -Infinity;
+  for (let at = 0; at < dist.length; at++) {
+    if (dist[at] < 3 || level.gems.has(at)) continue;
+    const x = at % maze.cols;
+    const y = Math.floor(at / maze.cols);
+    if ((x === exit.x && y === exit.y) || at === gateAt) continue;
+    const deadEnd = openDirections(maze, x, y).length === 1;
+    const score = (deadEnd ? 60 : 0) + (onRoute.has(at) ? 0 : 30) - Math.abs(dist[at] - target);
+    if (score > bestScore) {
+      bestScore = score;
+      best = at;
+    }
+  }
+  if (best < 0) level.gate = null;
+  else level.keyAt = best;
+}
+
+/** Steps from `from` with one cell walled off as impassable; -1 for cells not reachable that way. */
+function distancesBlocking(maze, from, blockedAt) {
+  const dist = new Int16Array(maze.cols * maze.rows).fill(-1);
+  const queue = [from];
+  dist[cellIndex(maze, from.x, from.y)] = 0;
+  for (let head = 0; head < queue.length; head++) {
+    const here = queue[head];
+    const base = dist[cellIndex(maze, here.x, here.y)];
+    for (const dir of openDirections(maze, here.x, here.y)) {
+      const nx = here.x + DX[dir];
+      const ny = here.y + DY[dir];
+      const at = cellIndex(maze, nx, ny);
+      if (dist[at] === -1 && at !== blockedAt) {
+        dist[at] = base + 1;
+        queue.push({ x: nx, y: ny });
+      }
+    }
+  }
+  return dist;
+}
+
+/** Par seconds: a base plus half a second a step along the best route (through the key, when there is one). */
+function parSecondsFor(level) {
+  const { maze, start, exit } = level;
+  let steps = level.route.length - 1;
+  if (level.keyAt >= 0) {
+    const key = { x: level.keyAt % maze.cols, y: Math.floor(level.keyAt / maze.cols) };
+    steps = shortestRoute(maze, start, key).length - 1 + shortestRoute(maze, key, exit).length - 1;
+  }
+  return Math.round(PAR_BASE_S + steps * PAR_PER_STEP_S);
+}
+
+/** True while the gate stands shut on (x, y): the gardener cannot step there without the key. */
+function isGateClosed(level, x, y) {
+  return level.gate !== null && !level.hasKey && level.gate.x === x && level.gate.y === y;
+}
+
 /** Brambles sit on the short way (so the shortcut has a price) and a few off it (so guessing has one). */
 function placeThorns(level) {
   const rng = makeRng(level.def.seed + 91);
@@ -71,7 +148,7 @@ function placeThorns(level) {
     for (let offset = 0; offset < route.length; offset++) {
       const cell = route[Math.min(route.length - 2, Math.max(2, target + offset))];
       const at = cellIndex(maze, cell.x, cell.y);
-      if (corridor(cell) && !level.thorns.has(at) && !level.gems.has(at)) {
+      if (corridor(cell) && !level.thorns.has(at) && !level.gems.has(at) && at !== level.keyAt && !isGateCell(level, cell)) {
         level.thorns.add(at);
         break;
       }
@@ -83,8 +160,12 @@ function placeThorns(level) {
     const at = cellIndex(maze, cell.x, cell.y);
     const protectedCell = (cell.x === level.start.x && cell.y === level.start.y) ||
       (cell.x === level.exit.x && cell.y === level.exit.y);
-    if (!protectedCell && !onRoute.has(at) && corridor(cell) && !level.gems.has(at)) level.thorns.add(at);
+    if (!protectedCell && !onRoute.has(at) && corridor(cell) && !level.gems.has(at) && at !== level.keyAt) level.thorns.add(at);
   }
+}
+
+function isGateCell(level, cell) {
+  return level.gate !== null && level.gate.x === cell.x && level.gate.y === cell.y;
 }
 
 function pushEvent(level, type, x, y, text) {
@@ -106,6 +187,11 @@ function tryMove(level, dir) {
   if (hasWall(level.maze, p.x, p.y, dir)) {
     level.stats.bumps++;
     pushEvent(level, 'bump', p.x, p.y, '');
+    return false;
+  }
+  if (isGateClosed(level, p.x + DX[dir], p.y + DY[dir])) {
+    level.stats.bumps++;
+    pushEvent(level, 'locked', p.x, p.y, 'locked: find the brass key');
     return false;
   }
   level.started = true;
@@ -131,6 +217,11 @@ function enterCell(level, x, y) {
     stats.thornsHit++;
     addPenalty(level, THORN_PENALTY_S, x, y, '+' + THORN_PENALTY_S + 's bramble');
   }
+  const hadKey = at === level.keyAt && !level.hasKey;
+  if (hadKey) {
+    level.hasKey = true;
+    pushEvent(level, 'key', x, y, 'brass key! the gate opens');
+  }
   const hadGem = level.gems.has(at);
   if (hadGem) {
     level.gems.delete(at);
@@ -141,7 +232,7 @@ function enterCell(level, x, y) {
   }
   const atExit = x === level.exit.x && y === level.exit.y;
   const atStart = x === level.start.x && y === level.start.y;
-  if (!atExit && !atStart && !hadGem && openDirections(maze, x, y).length === 1) {
+  if (!atExit && !atStart && !hadGem && !hadKey && openDirections(maze, x, y).length === 1) {
     if (firstVisit) {
       stats.deadEndsHit++;
       addPenalty(level, DEAD_END_PENALTY_S, x, y, '+' + DEAD_END_PENALTY_S + 's dead end');

@@ -24,7 +24,10 @@ const game = {
   lastFrame: 0,
   heldDir: 0,
   heldMs: 0,
+  sparks: [],
 };
+
+const SPARK_COLORS = ['#ffc933', '#fff1a6', '#6df08a', '#35d6e8', '#ff6b3d'];
 
 const CLEAR_DELAY_MS = 1000;
 const FLOATER_MS = 1400;
@@ -98,9 +101,33 @@ function restartLevel() {
   loadLevel(game.level.index);
 }
 
+/** Launches the finish burst from the middle of the lantern view, where the gardener stands. */
+function spawnSparks() {
+  for (let i = 0; i < 70; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 0.12 + Math.random() * 0.42;
+    game.sparks.push({
+      x: VIEW_W / 2, y: VIEW_H / 2, vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 0.15,
+      age: 0, life: 900 + Math.random() * 700, size: 7 + Math.random() * 8, spin: (Math.random() - 0.5) * 0.02,
+      color: SPARK_COLORS[i % SPARK_COLORS.length],
+    });
+  }
+}
+
+function ageSparks(dt) {
+  for (const s of game.sparks) {
+    s.age += dt;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    s.vy += 0.0006 * dt;
+  }
+  game.sparks = game.sparks.filter((s) => s.age < s.life);
+}
+
 function updateGame(dt) {
   game.stateMs += dt;
   game.shakeMs = Math.max(0, game.shakeMs - dt);
+  ageSparks(dt);
   switch (game.state) {
     case 'title': updateTitle(dt); break;
     case 'play': updatePlay(dt); break;
@@ -251,12 +278,14 @@ function drainEvents(level) {
     switch (event.type) {
       case 'step': playCue('step'); break;
       case 'bump': playCue('bump'); game.shakeMs = 110; break;
+      case 'locked': playCue('bump'); game.shakeMs = 110; addFloater(level, event.x, event.y, event.text, '#c9d3e0'); break;
+      case 'key': playCue('gem'); addFloater(level, event.x, event.y - 0.4, event.text, COLORS.gold); break;
       case 'penalty': playCue('penalty'); addFloater(level, event.x, event.y, event.text, COLORS.bad); break;
       case 'gem': playCue('gem'); addFloater(level, event.x, event.y - 0.4, event.text, COLORS.gem); break;
       case 'cut': playCue('cut'); addFloater(level, event.x, event.y, event.text, COLORS.gold); break;
       case 'pulse': playCue('pulse'); break;
       case 'pebble': playCue('pebble'); addFloater(level, event.x, event.y, event.text, '#ffffff'); break;
-      case 'exit': playCue('exit'); setState('clearing'); break;
+      case 'exit': playCue('exit'); spawnSparks(); setState('clearing'); break;
       default: break;
     }
   }
@@ -342,6 +371,7 @@ function renderGame(now) {
   drawGarden(ctx, level, game.cam, now, hoverRoute());
   ctx.restore();
   drawFloaters(ctx, game.floaters, game.cam);
+  drawSparks(ctx, game.sparks);
   if (game.state !== 'title') {
     drawAheadWarning(ctx, level);
     drawViewHint(ctx, level, now);

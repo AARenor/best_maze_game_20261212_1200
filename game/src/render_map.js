@@ -81,6 +81,8 @@ function drawMapMarks(ctx, level, layout, nowMs) {
       const idx = cellIndex(maze, x, y);
       if (!level.explored[idx]) continue;
       const { mx, my } = at(x, y);
+      if (level.gate && level.gate.x === x && level.gate.y === y) drawMapGate(ctx, mx, my, size, level.hasKey);
+      if (idx === level.keyAt && !level.hasKey) drawMapKey(ctx, mx, my, size);
       if (level.thorns.has(idx)) {
         ctx.fillStyle = COLORS.thorn;
         ctx.beginPath();
@@ -144,6 +146,36 @@ function drawMapMarks(ctx, level, layout, nowMs) {
   ctx.fill();
 }
 
+/** The locked gate on the survey map: a dark grille with a gold dot, a thin posts-only mark once open. */
+function drawMapGate(ctx, mx, my, size, open) {
+  const half = size * 0.38;
+  ctx.fillStyle = open ? 'rgba(60, 70, 85, 0.5)' : '#3d4756';
+  ctx.fillRect(mx - half, my - half, half * 2, half * 2);
+  if (open) return;
+  ctx.strokeStyle = '#aab6c6';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(mx - half * 0.45, my - half); ctx.lineTo(mx - half * 0.45, my + half);
+  ctx.moveTo(mx + half * 0.45, my - half); ctx.lineTo(mx + half * 0.45, my + half);
+  ctx.stroke();
+  ctx.fillStyle = COLORS.gold;
+  ctx.beginPath();
+  ctx.arc(mx, my, size * 0.14, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** The brass key on the survey map: a gold ring and a short stem. */
+function drawMapKey(ctx, mx, my, size) {
+  ctx.strokeStyle = COLORS.goldDark;
+  ctx.fillStyle = COLORS.gold;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(mx - size * 0.12, my, size * 0.17, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillRect(mx, my - size * 0.05, size * 0.3, size * 0.1);
+}
+
 /** A round compass whose arrow points at the exit, with a warm/cold word for how close it is. */
 function drawCompass(ctx, level, cx, cy, nowMs) {
   const p = level.player;
@@ -167,7 +199,7 @@ function drawCompass(ctx, level, cx, cy, nowMs) {
   ctx.closePath();
   ctx.fill();
   ctx.restore();
-  const word = near <= 4 ? 'HOT' : near <= 9 ? 'WARM' : 'COLD';
-  const color = near <= 4 ? COLORS.bad : near <= 9 ? COLORS.gold : '#8fd0ff';
+  const word = near <= 3 ? 'HOT' : near <= 7 ? 'WARM' : 'COLD';
+  const color = near <= 3 ? COLORS.bad : near <= 7 ? COLORS.gold : '#8fd0ff';
   drawLabel(ctx, 'EXIT ' + word, cx, cy + 56, 14, color, 'center', 'bold');
 }

@@ -19,9 +19,20 @@ function runChecks() {
     out.push(['level ' + i + ' gems', level.gems.size]);
     out.push(['level ' + i + ' thorns', level.thorns.size]);
     out.push(['level ' + i + ' par seconds', level.parSeconds]);
-    // Walk the shortest route to the exit.
-    for (let s = 1; s < level.route.length; s++) {
-      const dir = directionToward(level, level.route[s].x, level.route[s].y);
+    out.push(['level ' + i + ' has gate', level.gate !== null, 'key cell', level.keyAt, 'par seconds with key', level.parSeconds]);
+    // Walking straight at the exit must stop at a shut gate; then fetch the key and walk on.
+    if (level.gate) {
+      const blocked = walkableRoute(level, level.start, level.exit);
+      out.push(['level ' + i + ' route avoids shut gate', blocked.length === 0 || !blocked.some((c) => c.x === level.gate.x && c.y === level.gate.y)]);
+      const keyCell = { x: level.keyAt % level.maze.cols, y: Math.floor(level.keyAt / level.maze.cols) };
+      const toKey = walkableRoute(level, level.start, keyCell);
+      out.push(['level ' + i + ' key reachable', toKey.length > 0, 'steps', toKey.length - 1]);
+      for (let s = 1; s < toKey.length; s++) tryMove(level, directionToward(level, toKey[s].x, toKey[s].y));
+      out.push(['level ' + i + ' key picked up', level.hasKey]);
+    }
+    const toExit = walkableRoute(level, { x: level.player.x, y: level.player.y }, level.exit);
+    for (let s = 1; s < toExit.length; s++) {
+      const dir = directionToward(level, toExit[s].x, toExit[s].y);
       if (!tryMove(level, dir)) out.push(['FAIL walk blocked at', s]);
     }
     out.push(['level ' + i + ' reached exit', level.done]);
@@ -53,6 +64,16 @@ function runChecks() {
       break;
     }
   }
+  // A shut gate blocks the step, counts a bump and says why; with the key it lets the gardener by.
+  const locked = createLevel(1);
+  const gateIndex = locked.route.findIndex((c) => c.x === locked.gate.x && c.y === locked.gate.y);
+  const beforeGate = locked.route[gateIndex - 1];
+  locked.player.x = beforeGate.x; locked.player.y = beforeGate.y;
+  const gateDir = directionToward(locked, locked.gate.x, locked.gate.y);
+  const blockedMove = tryMove(locked, gateDir);
+  out.push(['must: shut gate blocks the step', blockedMove === false, 'event', locked.events.map((e) => e.type).join(',')]);
+  locked.hasKey = true;
+  out.push(['must: open gate lets the gardener through', tryMove(locked, gateDir) === true]);
   const rim = { x: 0, y: 0 };
   const rimLevel = createLevel(0);
   rimLevel.player.x = 0; rimLevel.player.y = 0;
@@ -66,6 +87,7 @@ let failed = false;
 for (const row of check) {
   console.log(row.join(' | '));
   if (String(row[0]).startsWith('FAIL')) failed = true;
+  if (String(row[0]).startsWith('must:') && row[1] !== true) failed = true;
   if (String(row[0]).endsWith('reached exit') && row[1] !== true) failed = true;
   if (String(row[0]).includes('refuse') && row[1] !== true) failed = true;
 }
