@@ -1,0 +1,20 @@
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #0c1824;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#stage {
+  display: block;
+  background: #0c1824;
+  cursor: crosshair;
+  outline: none;
+  touch-action: none;
+}

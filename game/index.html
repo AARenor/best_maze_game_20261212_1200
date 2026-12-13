@@ -3,26 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Underlight — a cave survey in three chambers</title>
-<style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #050910; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
-  /* Read aloud, never shown: screen-reader announcements for each screen change and find. */
-  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-</style>
+<title>Hedgewick: a lantern labyrinth in three gardens</title>
+<link rel="stylesheet" href="css/page.css">
 </head>
 <body>
-<canvas id="game" aria-label="Underlight: a timed cave survey maze. Walk with WASD or the arrow keys, click a tile to spend a flare, press C for a compass bearing, find every shard and reach the exit."></canvas>
-<p id="status" role="status" aria-live="polite"></p>
-<script>
-  // Surface a broken render as text instead of leaving a silent black canvas.
-  window.addEventListener('error', (event) => {
-    document.getElementById('status').textContent = `Render error: ${event.message} at ${event.filename}:${event.lineno}`;
-  });
-  window.addEventListener('unhandledrejection', (event) => {
-    document.getElementById('status').textContent = `Render error: ${event.reason}`;
-  });
-</script>
-<script type="module" src="./src/main.js"></script>
+<canvas id="stage" width="1280" height="720" tabindex="0" aria-label="Hedgewick, a hedge maze game: walk the lantern-lit garden, chart the survey map, find the golden gate against the clock"></canvas>
+<script src="src/config.js"></script>
+<script src="src/rng.js"></script>
+<script src="src/maze.js"></script>
+<script src="src/world.js"></script>
+<script src="src/visibility.js"></script>
+<script src="src/pathing.js"></script>
+<script src="src/input.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/hud.js"></script>
+<script src="src/render_world.js"></script>
+<script src="src/render_map.js"></script>
+<script src="src/screens.js"></script>
+<script src="src/shots.js"></script>
+<script src="src/main.js"></script>
 </body>
 </html>

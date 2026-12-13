@@ -1,80 +1,91 @@
-// Keyboard and mouse: arrows/WASD walk tile by tile with a short repeat; clicks drop flares on the
-// tile under the pointer, right-click or C reads the compass, and the other keys drive the screens.
-import { VIEW } from './config.js';
+// Keyboard and mouse. Events only record what happened; the main loop reads it once per frame,
+// so every key and click is handled in a fixed place and order.
 
-const KEY_DIRECTIONS = {
-  ArrowUp: [0, -1], KeyW: [0, -1],
-  ArrowRight: [1, 0], KeyD: [1, 0],
-  ArrowDown: [0, 1], KeyS: [0, 1],
-  ArrowLeft: [-1, 0], KeyA: [-1, 0],
+const input = {
+  held: [],
+  taps: [],
+  pressed: new Set(),
+  clicks: [],
+  mouseX: -1,
+  mouseY: -1,
 };
 
-/** Wire DOM events to game actions. `toGame` maps a client point into the 1280x720 drawing space. */
-export function createInput(canvas, toGame, hooks) {
-  const held = new Map();
-  let pending = null;
-  let pointer = { x: -1, y: -1 };
+const KEY_DIRECTIONS = {
+  ArrowUp: NORTH, KeyW: NORTH,
+  ArrowRight: EAST, KeyD: EAST,
+  ArrowDown: SOUTH, KeyS: SOUTH,
+  ArrowLeft: WEST, KeyA: WEST,
+};
 
-  window.addEventListener('keydown', (event) => {
-    if (KEY_DIRECTIONS[event.code]) {
-      event.preventDefault();
-      if (!held.has(event.code)) {
-        const [x, y] = KEY_DIRECTIONS[event.code];
-        pending = { x, y };
-      }
-      held.set(event.code, KEY_DIRECTIONS[event.code]);
-      return;
-    }
-    if (['Space', 'Enter', 'KeyC', 'KeyM', 'KeyP', 'KeyR', 'Escape'].includes(event.code)) event.preventDefault();
-    if (event.repeat) return;
-    if (event.code === 'Space' || event.code === 'Enter') hooks.onConfirm();
-    else if (event.code === 'KeyC') hooks.onCompass();
-    else if (event.code === 'KeyM') hooks.onSound();
-    else if (event.code === 'KeyP' || event.code === 'Escape') hooks.onPause();
-    else if (event.code === 'KeyR') hooks.onRestart();
-  });
+const PREVENTED_KEYS = new Set(['Space', 'Enter', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
-  window.addEventListener('keyup', (event) => held.delete(event.code));
-  window.addEventListener('blur', () => held.clear());
-
-  canvas.addEventListener('mousemove', (event) => {
-    pointer = toGame(event.clientX, event.clientY);
-  });
-
-  canvas.addEventListener('mousedown', (event) => {
-    event.preventDefault();
-    const point = toGame(event.clientX, event.clientY);
-    if (event.button === 2) {
-      hooks.onCompass();
-      return;
-    }
-    if (event.button !== 0) return;
-    hooks.onClick(point);
-  });
-
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
-
+/** Turns a mouse event into canvas coordinates in the 1280 x 720 layout. */
+function canvasPoint(canvas, event) {
+  const rect = canvas.getBoundingClientRect();
   return {
-    /** A fresh tap survives a key-up that lands between two animation frames. */
-    direction() {
-      if (pending) return pending;
-      const keys = [...held.keys()];
-      if (keys.length === 0) return null;
-      const code = keys[keys.length - 1];
-      const [x, y] = held.get(code);
-      return { x, y };
-    },
-    /** Clear the buffered tap after its step so holding a key uses the repeat timer. */
-    takePress() {
-      const value = pending !== null;
-      pending = null;
-      return value;
-    },
-    pointer() {
-      return pointer;
-    },
-    inside(point) {
-      return point.x >= 0 && point.y >= 0 && point.x <= VIEW.width && point.y <= VIEW.height;
-    },
+    x: ((event.clientX - rect.left) * SCREEN_W) / rect.width,
+    y: ((event.clientY - rect.top) * SCREEN_H) / rect.height,
   };
+}
+
+function installInput(canvas) {
+  window.addEventListener('keydown', (event) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    unlockAudio();
+    if (PREVENTED_KEYS.has(event.code)) event.preventDefault();
+    const dir = KEY_DIRECTIONS[event.code];
+    if (dir) {
+      if (!input.held.includes(dir)) input.held.push(dir);
+      if (!event.repeat) {
+        input.taps.push(dir);
+        if (input.taps.length > TAP_QUEUE_LIMIT) input.taps.shift();
+      }
+      return;
+    }
+    if (!event.repeat) input.pressed.add(event.code);
+  });
+  window.addEventListener('keyup', (event) => {
+    const dir = KEY_DIRECTIONS[event.code];
+    if (dir) input.held = input.held.filter((held) => held !== dir);
+  });
+  window.addEventListener('blur', () => {
+    input.held = [];
+  });
+  canvas.addEventListener('mousemove', (event) => {
+    const p = canvasPoint(canvas, event);
+    input.mouseX = p.x;
+    input.mouseY = p.y;
+  });
+  canvas.addEventListener('mouseleave', () => {
+    input.mouseX = -1;
+    input.mouseY = -1;
+  });
+  canvas.addEventListener('mousedown', (event) => {
+    const p = canvasPoint(canvas, event);
+    input.mouseX = p.x;
+    input.mouseY = p.y;
+    unlockAudio();
+    input.clicks.push({ x: p.x, y: p.y, button: event.button });
+    event.preventDefault();
+  });
+  canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+}
+
+/** True once per key press: reading it clears it. */
+function wasPressed(code) {
+  if (!input.pressed.has(code)) return false;
+  input.pressed.delete(code);
+  return true;
+}
+
+/** The most recently pressed arrow or WASD direction that is still held, or 0. */
+function heldDirection() {
+  return input.held.length > 0 ? input.held[input.held.length - 1] : 0;
+}
+
+/** Empties pressed keys and clicks, for use when the screen changes. */
+function clearInput() {
+  input.pressed.clear();
+  input.taps.length = 0;
+  input.clicks.length = 0;
 }

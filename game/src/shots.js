@@ -1,85 +1,167 @@
-// Deterministic screenshot scenes: each one drives the real world and renderer with a fixed seed,
-// so the images are genuine renders of the game rather than painted mock-ups.
-import { SCREEN_PLAY, SCREEN_TITLE } from './render.js';
-import { tileIndex } from './maze.js';
+// Screenshot scenes behind ?shot=cover|depth|clear|finish|title. Each plays the real rules
+// forward with scripted moves on the real mazes (the same tryMove, shears and pebbles a player
+// uses), then freezes the clock so the frame is the same every time. Nothing here is drawn by
+// hand: the pictures are the game's own render of these states.
 
-function walkTo(world, target, stopShort = 0) {
-  const path = world.pathTo(target);
-  for (let i = 1; i < path.length - stopShort; i += 1) {
-    const dx = path[i].x - path[i - 1].x;
-    const dy = path[i].y - path[i - 1].y;
-    world.tryMove(dx, dy);
+const SHOT_CLOCK_MS = 1800;
+
+/** Walks the gardener along the true shortest route to `target`, one real step at a time. */
+function scriptWalkTo(level, target) {
+  const here = { x: level.player.x, y: level.player.y };
+  const route = shortestRoute(level.maze, here, target);
+  for (let i = 1; i < route.length; i++) {
+    tryMove(level, directionToward(level, route[i].x, route[i].y));
+    drainEvents(level);
   }
-  return path;
 }
 
-/** Cover: a partly charted chamber with one shard held and the exit beacon already in view. */
-export function stagePlay(world) {
-  const state = world.state;
-  const shard = state.floor.shards[0];
-  walkTo(world, shard);
-  walkTo(world, state.floor.exit, 7);
-  state.time = 41.8;
-  state.oil = 73;
-  state.flares = 2;
-  state.compass = 1;
-  state.score = 1840 + state.shards * 200;
-  world.say('SHARD 1 / 2 HELD — KEEP CHARTING', 8);
-  return { screen: SCREEN_PLAY };
+/** Walks only the first `count` steps of the shortest route to the exit. */
+function scriptWalkTowardExit(level, count) {
+  const here = { x: level.player.x, y: level.player.y };
+  const route = shortestRoute(level.maze, here, level.exit);
+  for (let i = 1; i <= Math.min(count, route.length - 1); i++) {
+    tryMove(level, directionToward(level, route[i].x, route[i].y));
+    drainEvents(level);
+  }
 }
 
-/** Second shot: both shards held, a flare burning toward the exit and a live compass bearing. */
-export function stageRoute(world) {
-  const state = world.state;
-  for (const shard of state.floor.shards) walkTo(world, shard);
-  walkTo(world, state.floor.exit, 5);
-  world.dropFlare(state.floor.exit.x, state.floor.exit.y);
-  world.useCompass();
-  state.time = 67.3;
-  state.oil = 56;
-  state.flares = 2;
-  state.compass = 1;
-  state.score = 3240;
-  world.say('EXIT OPEN — FLARE AND BEARING IN PLAY', 8);
-  return { screen: SCREEN_PLAY };
+/** Walks the true route toward the exit until the lantern lights the gate (or the gardener arrives). */
+function scriptWalkUntilExitLit(level) {
+  const here = { x: level.player.x, y: level.player.y };
+  const route = shortestRoute(level.maze, here, level.exit);
+  for (let i = 1; i < route.length && !isLit(level, level.exit.x, level.exit.y); i++) {
+    tryMove(level, directionToward(level, route[i].x, route[i].y));
+    drainEvents(level);
+  }
 }
 
-/** Third shot: the finish panel with all counts filled in and the last chamber fully charted. */
-export function stageVictory(world) {
-  const state = world.state;
-  world.loadFloor(2);
-  state.discovered.fill(1);
-  state.player.x = state.floor.exit.x;
-  state.player.y = state.floor.exit.y;
-  state.player.px = state.player.x;
-  state.player.py = state.player.y;
-  state.openGates.add(tileIndex(state.floor, state.floor.exit.x, state.floor.exit.y));
-  state.time = 112.6;
-  state.steps = 342;
-  state.score = 8640;
-  state.oil = 42;
-  state.flares = 2;
-  state.compass = 1;
-  state.totalShards = 8;
-  state.gatesOpened = 7;
-  state.hazards = 1;
-  state.won = true;
-  state.toast = { text: '', t: 0 };
-  state.final = {
-    time: state.time,
-    steps: state.steps,
-    score: state.score,
-    shards: state.totalShards,
-    hazards: state.hazards,
-    rank: 'LIGHTBEARER',
-    par: 285,
-  };
-  return { screen: SCREEN_PLAY };
+function gemCells(level) {
+  return [...level.gems].map((at) => ({ x: at % level.maze.cols, y: Math.floor(at / level.maze.cols) }));
 }
 
-export function stageShot(name, world) {
-  if (name === 'play' || name === 'cover') return stagePlay(world);
-  if (name === 'route' || name === 'tools') return stageRoute(world);
-  if (name === 'win' || name === 'victory') return stageVictory(world);
-  return { screen: SCREEN_TITLE };
+/** A dead end with no gem in it, nearest the gardener, for the "wrong turn" the shot shows. */
+function emptyDeadEnd(level, skip) {
+  const here = { x: level.player.x, y: level.player.y };
+  const dist = distancesFrom(level.maze, here);
+  const options = findDeadEnds(level.maze).filter((c) => {
+    const at = cellIndex(level.maze, c.x, c.y);
+    const protectedCell = (c.x === level.exit.x && c.y === level.exit.y) || (c.x === level.start.x && c.y === level.start.y);
+    return !protectedCell && !level.gems.has(at) && !level.visited[at];
+  });
+  options.sort((a, b) => dist[cellIndex(level.maze, a.x, a.y)] - dist[cellIndex(level.maze, b.x, b.y)]);
+  return options[skip || 0];
+}
+
+function setClockToPace(level, secondsPerStep) {
+  level.timeMs += level.stats.steps * secondsPerStep * 1000;
+}
+
+/** Keeps only the newest floating texts, aged a little, as if they had just appeared. */
+function freshenFloaters(count) {
+  game.floaters = game.floaters.slice(-count);
+  for (const f of game.floaters) f.age = 260;
+}
+
+function freezeShot(level) {
+  game.cam.x = level.player.x + 0.5;
+  game.cam.y = level.player.y + 0.5;
+  level.player.animMs = STEP_MS;
+  game.frozenNow = SHOT_CLOCK_MS;
+  game.autowalk = [];
+}
+
+/** Garden two, near the gate: a gem fetched, a wrong turn made, a bramble crossed, the exit in view. */
+function shotCover() {
+  game.run = { results: [], restarts: 0 };
+  game.level = createLevel(1);
+  const level = game.level;
+  const gems = gemCells(level);
+  if (gems.length > 0) scriptWalkTo(level, gems[0]);
+  const wrongTurn = emptyDeadEnd(level, 0);
+  if (wrongTurn) scriptWalkTo(level, wrongTurn);
+  scriptWalkUntilExitLit(level);
+  setClockToPace(level, 0.2);
+  freshenFloaters(1);
+  game.bannerMs = 5000;
+  game.state = 'play';
+  freezeShot(level);
+}
+
+/** Garden three, half way: shears used, pebbles down, the map only partly charted. */
+function shotDepth() {
+  game.run = { results: [], restarts: 0 };
+  game.level = createLevel(2);
+  const level = game.level;
+  scriptWalkTowardExit(level, 9);
+  togglePebble(level);
+  drainEvents(level);
+  const gems = gemCells(level);
+  if (gems.length > 0) scriptWalkTo(level, gems[0]);
+  const wrongTurn = emptyDeadEnd(level, 0);
+  if (wrongTurn) scriptWalkTo(level, wrongTurn);
+  scriptWalkTowardExit(level, 14);
+  togglePebble(level);
+  drainEvents(level);
+  for (const dir of DIRS) {
+    if (useShears(level, dir)) break;
+  }
+  drainEvents(level);
+  scriptWalkTowardExit(level, 6);
+  setClockToPace(level, 0.55);
+  freshenFloaters(1);
+  game.bannerMs = 5000;
+  game.state = 'play';
+  freezeShot(level);
+}
+
+/** Garden one finished with par beaten: the cleared card with three stars. */
+function shotClear() {
+  game.run = { results: [], restarts: 0 };
+  game.level = createLevel(0);
+  const level = game.level;
+  const gems = gemCells(level);
+  if (gems.length > 0) scriptWalkTo(level, gems[0]);
+  scriptWalkTo(level, level.exit);
+  setClockToPace(level, 0.42);
+  level.timeMs = Math.min(level.timeMs, level.parSeconds * 1000 * 0.97);
+  level.events.length = 0;
+  game.floaters = [];
+  freezeShot(level);
+  finishLevel();
+  game.stateMs = 3200;
+}
+
+/** The end of a run: three cleared gardens, total time, stars and a rank. */
+function shotFinish() {
+  game.run = { results: [], restarts: 0 };
+  const picks = [[0, 0.9], [1, 0.95], [2, 1.2]];
+  for (const [index, factor] of picks) {
+    const level = createLevel(index);
+    const gems = gemCells(level);
+    if (gems.length > 0) scriptWalkTo(level, gems[0]);
+    scriptWalkTo(level, level.exit);
+    level.timeMs = level.parSeconds * 1000 * factor;
+    level.events.length = 0;
+    game.level = level;
+    finishLevel();
+  }
+  game.floaters = [];
+  freezeShot(game.level);
+  const saved = saveBestRun(game.run, null);
+  game.best = saved.best;
+  game.isNewBest = true;
+  setState('finished');
+}
+
+function shotTitle() {
+  game.frozenNow = SHOT_CLOCK_MS;
+  game.stateMs = 5200;
+  updateTitle(0);
+  game.state = 'title';
+}
+
+/** Chooses the scene named in the page address; an unknown name leaves the normal title screen. */
+function setupShot(name) {
+  const scenes = { cover: shotCover, depth: shotDepth, clear: shotClear, finish: shotFinish, title: shotTitle };
+  if (scenes[name]) scenes[name]();
 }
